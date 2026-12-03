@@ -13,10 +13,7 @@ class ExaminationMarksEntry(Document):
         self.calculate_weightage_achieved()
         self.validate_marks()
 
-    # ------------------------------------------------------------------
-    # Backfill fields from Module Enrolment Key
-    # NOTE: 'semester' is NOT on Module Enrolment Key → excluded here.
-    # ------------------------------------------------------------------
+  
     def set_from_module_enrolment_key(self):
         if not self.module_enrolment_key:
             return
@@ -149,6 +146,114 @@ class ExaminationMarksEntry(Document):
                     f"Total Marks ({self.total_marks})."
                 )
 
+    # ------------------------------------------------------------------
+    # ON SUBMIT — create assessment ledger
+    # ------------------------------------------------------------------
+    def on_submit(self):
+        self.check_earlier_assesment()
+        self.create_assessment_ledger()
+
+    # ------------------------------------------------------------------
+    # ON CANCEL — cancel assessment ledger
+    # ------------------------------------------------------------------
+    def on_cancel(self):
+        self.ignore_linked_doctypes = (
+            "Assessment Ledger",
+        )
+        self.cancel_assessment_entry()
+
+    def cancel_assessment_entry(self):
+        for i in self.items:
+            assessment_ledger = frappe.db.get_value(
+                "Assessment Ledger",
+                {
+                    "reference_name": self.name,
+                },
+                "name"
+            )
+
+            if assessment_ledger:
+                frappe.db.sql(
+                    '''
+                    UPDATE `tabAssessment Ledger`
+                    SET is_cancelled = 1
+                    WHERE name = %s
+                    ''',
+                    (assessment_ledger,)
+                )
+
+        frappe.db.commit()
+
+    def check_earlier_assesment(self):
+        for i in self.items:
+            assessment_ledger = frappe.db.get_value(
+                "Assessment Ledger",
+                {
+                    "student": i.student,
+                    "assessment_component": self.assessment_component,
+                    "module": self.module,
+                    "has_reassessment": 0
+                },
+                "name"
+            )
+
+            if assessment_ledger:
+                frappe.db.sql(
+                    '''
+                    UPDATE `tabAssessment Ledger`
+                    SET has_reassessment = 1
+                    WHERE name = %s
+                    ''',
+                    (assessment_ledger,)
+                )
+
+        frappe.db.commit()
+
+    def create_assessment_ledger(self):
+        for i in self.items:
+            programme = frappe.get_value("Student", {"name": i.student}, "programme")
+
+            # Prepare ledger data
+            ledger_data = {
+                "doctype": "Assessment Ledger",
+                "student": i.student,
+                "posting_date": self.posting_date,
+                "student_name": i.student_name,
+                "academic_year": self.academic_year,
+                "academic_term": self.academic_term,
+                "marks_obtained": i.marks_obtained,
+                "semester": self.semester,
+                "passing_marks": self.passing_marks,
+                "total_marks": self.total_marks,
+                "reference_type": self.doctype,
+                "reference_name": self.name,
+                "has_reassessment": 0,
+                "college": self.college,
+                "programme": programme,
+                "module": self.module,
+                "assessment_component": self.assessment_component,
+                "assessment_weightage": i.weightage,
+                "weightage_achieved": i.weightage_achieved,
+                "tutor": self.tutor,
+                "tutor_name": self.tutor_name
+            }
+
+            doc = frappe.get_doc(ledger_data)
+
+            doc.insert(ignore_permissions=True)
+
+            doc.submit()
+
+            frappe.db.set_value(
+                "Examination Review Application",
+                i.examination_review_link,
+                {"marks_awarded": 1}
+            )
+
+        frappe.msgprint(
+            f"Assessment Ledger created and submitted for {self.module} - {self.assessment_component}"
+        )
+
 
 # ----------------------------------------------------------------------
 # Whitelisted: fetch students alphabetically
@@ -210,9 +315,6 @@ def get_students(doc, examination_registration=None):
     return data
 
 
-# ----------------------------------------------------------------------
-# Whitelisted: fetch weightage for live UI refresh
-# ----------------------------------------------------------------------
 @frappe.whitelist()
 def get_weightage(college, academic_term, programme, module, assessment_component):
     """Return weightage for the given assessment configuration, or None."""

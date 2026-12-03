@@ -356,35 +356,50 @@ def backfill_ledgers():
             print(f"SKIP: {doc.name}")
             continue
 
-        for item in doc.items:
-            programme = frappe.get_value("Student", {"name": item.student}, "programme")
-            ledger = frappe.get_doc({
-                "doctype": "Assessment Ledger",
-                "student": item.student,
-                "posting_date": doc.posting_date,
-                "student_name": item.student_name,
-                "academic_year": doc.academic_year,
-                "academic_term": doc.academic_term,
-                "marks_obtained": item.marks_obtained,
-                "semester": doc.semester,
-                "passing_marks": doc.passing_marks,
-                "total_marks": doc.total_marks,
-                "reference_type": doc.doctype,
-                "reference_name": doc.name,
-                "has_reassessment": 0,
-                "college": doc.college,
-                "programme": programme,
-                "module": doc.module,
-                "assessment_component": doc.assessment_component,
-                "assessment_weightage": item.weightage,
-                "weightage_achieved": item.weightage_achieved,
-                "tutor": doc.tutor,
-                "tutor_name": doc.tutor_name,
-            })
-            ledger.insert(ignore_permissions=True)
-            ledger.submit()
+        # Guard: EME itself must have programme
+        if not doc.programme:
+            msg = f"{doc.name}: Examination Marks Entry has no programme set"
+            print(f"FAIL: {msg}")
+            frappe.log_error(title="Ledger backfill: missing programme", message=msg)
+            continue
 
-        frappe.db.commit()
-        print(f"OK: {doc.name}")
+        try:
+            for item in doc.items:
+                ledger = frappe.get_doc({
+                    "doctype": "Assessment Ledger",
+                    "student": item.student,
+                    "posting_date": doc.posting_date,
+                    "student_name": item.student_name,
+                    "academic_year": doc.academic_year,
+                    "academic_term": doc.academic_term,
+                    "marks_obtained": item.marks_obtained,
+                    "semester": doc.semester,
+                    "passing_marks": doc.passing_marks,
+                    "total_marks": doc.total_marks,
+                    "reference_type": doc.doctype,
+                    "reference_name": doc.name,
+                    "has_reassessment": 0,
+                    "college": doc.college,
+                    "programme": doc.programme,        # <-- from EME, not Student
+                    "module": doc.module,
+                    "assessment_component": doc.assessment_component,
+                    "assessment_weightage": item.weightage,
+                    "weightage_achieved": item.weightage_achieved,
+                    "tutor": doc.tutor,
+                    "tutor_name": doc.tutor_name,
+                })
+                ledger.insert(ignore_permissions=True)
+                ledger.submit()
+
+            frappe.db.commit()
+            print(f"OK: {doc.name}")
+
+        except Exception as err:
+            frappe.db.rollback()
+            frappe.log_error(
+                title=f"Ledger backfill failed: {doc.name}",
+                message=frappe.get_traceback(),
+            )
+            print(f"FAILED: {doc.name} — {err}")
 
     print("Done.")

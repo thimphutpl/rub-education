@@ -211,7 +211,6 @@ class ExaminationMarksEntry(Document):
 
     def create_assessment_ledger(self):
         for i in self.items:
-            programme = frappe.get_value("Student", {"name": i.student}, "programme")
 
             # Prepare ledger data
             ledger_data = {
@@ -229,7 +228,7 @@ class ExaminationMarksEntry(Document):
                 "reference_name": self.name,
                 "has_reassessment": 0,
                 "college": self.college,
-                "programme": programme,
+                "programme": self.programme,
                 "module": self.module,
                 "assessment_component": self.assessment_component,
                 "assessment_weightage": i.weightage,

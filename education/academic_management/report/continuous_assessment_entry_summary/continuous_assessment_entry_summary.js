@@ -10,7 +10,7 @@ frappe.query_reports["Continuous Assessment Entry Summary"] = {
             fieldname: "tutor",
             label: __("Tutor"),
             fieldtype: "Link",
-            options: "Instructor",
+            options: "Employee",
             width: 160,
         },
     ],

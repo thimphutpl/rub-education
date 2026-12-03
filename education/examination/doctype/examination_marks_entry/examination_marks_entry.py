@@ -336,3 +336,55 @@ def get_weightage(college, academic_term, programme, module, assessment_componen
     if rows and rows[0].get("weightage") is not None:
         return rows[0]["weightage"]
     return None
+
+
+
+def backfill_ledgers():
+    entries = frappe.get_all(
+        "Examination Marks Entry",
+        filters={"docstatus": 1},
+        fields=["name"],
+    )
+
+    for e in entries:
+        doc = frappe.get_doc("Examination Marks Entry", e.name)
+
+        if frappe.db.exists("Assessment Ledger", {
+            "reference_name": doc.name,
+            "docstatus": 1,
+        }):
+            print(f"SKIP: {doc.name}")
+            continue
+
+        for item in doc.items:
+            programme = frappe.get_value("Student", {"name": item.student}, "programme")
+            ledger = frappe.get_doc({
+                "doctype": "Assessment Ledger",
+                "student": item.student,
+                "posting_date": doc.posting_date,
+                "student_name": item.student_name,
+                "academic_year": doc.academic_year,
+                "academic_term": doc.academic_term,
+                "marks_obtained": item.marks_obtained,
+                "semester": doc.semester,
+                "passing_marks": doc.passing_marks,
+                "total_marks": doc.total_marks,
+                "reference_type": doc.doctype,
+                "reference_name": doc.name,
+                "has_reassessment": 0,
+                "college": doc.college,
+                "programme": programme,
+                "module": doc.module,
+                "assessment_component": doc.assessment_component,
+                "assessment_weightage": item.weightage,
+                "weightage_achieved": item.weightage_achieved,
+                "tutor": doc.tutor,
+                "tutor_name": doc.tutor_name,
+            })
+            ledger.insert(ignore_permissions=True)
+            ledger.submit()
+
+        frappe.db.commit()
+        print(f"OK: {doc.name}")
+
+    print("Done.")

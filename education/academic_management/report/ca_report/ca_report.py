@@ -151,7 +151,7 @@ def get_data(filters):
         row = {
             "student": s.student,
             "student_name": s.student_name,
-            "programme": s.programme,
+            "programme": s.program,
             "module": module_val or "",
             "tutor_name": tutor_name_val or "",
         }
